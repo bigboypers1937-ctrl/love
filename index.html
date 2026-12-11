@@ -196,6 +196,13 @@ let isRetrying = false;
 let unreadCount = 0;
 let uiTimer;
 
+// Audio Mixer Variables
+let audioCtx = null;
+let mixDest = null;
+let micGain = null;
+let screenGain = null;
+let screenSource = null;
+
 // ==================== HELPERS ====================
 function show(id) {
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
@@ -215,7 +222,9 @@ function resetAll() {
   try { conn && conn.close(); } catch(e) {}
   try { mediaCall && mediaCall.close(); } catch(e) {}
   try { peer && peer.destroy(); } catch(e) {}
-  conn = null; peer = null; mediaCall = null;
+  try { if(audioCtx) audioCtx.close(); } catch(e) {}
+  
+  conn = null; peer = null; mediaCall = null; audioCtx = null;
   sharing = false;
   unreadCount = 0;
   updateUnread();
@@ -247,30 +256,57 @@ function toggleFullScreen() {
   }
 }
 
-// ==================== MEDIA ====================
-async function ensureMedia() {
-  if (localStream) return localStream;
+// ==================== AUDIO MIXER ====================
+async function setupAudioMixer() {
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ 
+    if(audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    await audioCtx.resume();
+    
+    mixDest = audioCtx.createMediaStreamDestination();
+    
+    // Mikrofonni sozlash (Balandroq qilish)
+    const micStream = await navigator.mediaDevices.getUserMedia({ 
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } 
     });
+    const micSrc = audioCtx.createMediaStreamSource(micStream);
+    micGain = audioCtx.createGain();
+    micGain.gain.value = 1.8; // Mikrofon ovozi balandroq
+    micSrc.connect(micGain);
+    micGain.connect(mixDest);
+    
+    // Kino ovozi uchun kanal
+    screenGain = audioCtx.createGain();
+    screenGain.gain.value = 1.0; // Kino ovozi 100% da
+    screenGain.connect(mixDest);
+    
+    // WebRTC ga yuboriladigan yakuniy ovoz oqimi
+    const finalAudioTrack = mixDest.stream.getAudioTracks()[0];
+
+    // Dummy video yaratish
     const canvas = document.createElement('canvas');
     canvas.width = 640; canvas.height = 480;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 640, 480);
     dummyStream = canvas.captureStream(1);
+
+    localStream = new MediaStream();
+    localStream.addTrack(finalAudioTrack);
     localStream.addTrack(dummyStream.getVideoTracks()[0]);
+    
   } catch (e) {
-    notif("Mikrofon ruxsati kerak!"); throw e;
+    notif("Mikrofon ruxsati kerak!");
+    throw e;
   }
-  return localStream;
 }
 
 // ==================== HOST & GUEST ====================
 async function createHome() {
   if (isRetrying) return;
-  try { await ensureMedia(); } catch (e) { alert("Mikrofon ruxsatini bering!"); return; }
+  try { await setupAudioMixer(); } catch (e) { alert("Mikrofon ruxsatini bering!"); return; }
   resetAll();
+  try { await setupAudioMixer(); } catch(e) {} // Resetdan keyin qayta yoqish
+  
   document.getElementById("btnjoin").disabled = true;
   const code = Math.floor(1000 + Math.random() * 9000).toString();
   const hostId = "kino" + code; 
@@ -295,7 +331,7 @@ async function createHome() {
   });
   peer.on("call", async c => {
     mediaCall = c;
-    try { await ensureMedia(); c.answer(localStream); setupCall(c); } catch(e) {}
+    try { c.answer(localStream); setupCall(c); } catch(e) {}
   });
   peer.on("error", e => {
     if (e.type === "server-error") {
@@ -311,9 +347,10 @@ async function join() {
   const st = document.getElementById("gstat");
   const btn = document.getElementById("btnjoin");
   if (!/^\d{4}$/.test(code)) { st.textContent = "4 xonali kodni kiriting!"; return; }
-  try { await ensureMedia(); } catch (e) { alert("Mikrofon ruxsatini bering!"); return; }
-  
+  try { await setupAudioMixer(); } catch (e) { alert("Mikrofon ruxsatini bering!"); return; }
   resetAll();
+  try { await setupAudioMixer(); } catch(e) {}
+  
   st.textContent = "Ulanilmoqda... ⏳"; btn.disabled = true;
 
   const hostId = "kino" + code;
@@ -321,7 +358,7 @@ async function join() {
   peer.on("error", e => { st.textContent = "Xato: " + e.type; btn.disabled = false; });
   peer.on("call", async c => {
     mediaCall = c;
-    try { await ensureMedia(); c.answer(localStream); setupCall(c); } catch(e) {}
+    try { c.answer(localStream); setupCall(c); } catch(e) {}
   });
 
   await new Promise(res => peer.on("open", res));
@@ -385,14 +422,25 @@ function setupCall(c) {
 
 // ==================== CONTROLS ====================
 function togMic() {
-  if (!localStream) return;
-  const t = localStream.getAudioTracks()[0];
-  if (!t) return;
-  t.enabled = !t.enabled;
-  micOn = t.enabled;
-  const b = document.getElementById("bmic");
-  b.textContent = micOn ? "🎤" : "🔇";
-  b.classList.toggle("off", !micOn);
+  if (!micGain || !screenGain) return;
+  micOn = !micOn;
+  
+  if (micOn) {
+    micGain.gain.value = 1.8; // Mikrofon yoqildi (balandroq)
+    if (sharing) {
+      screenGain.gain.value = 0.2; // Kino ovozi pasayadi (Ducking)
+      notif("Mikrofon yoqildi. Kino ovozi pasaytirildi 🎤🔉");
+    }
+    const b = document.getElementById("bmic");
+    b.textContent = "🎤";
+    b.classList.remove("off");
+  } else {
+    micGain.gain.value = 0; // Mikrofon o'chirildi
+    screenGain.gain.value = 1.0; // Kino ovozi 100% qaytadi
+    const b = document.getElementById("bmic");
+    b.textContent = "🔇";
+    b.classList.add("off");
+  }
   vib(15); showUI();
 }
 
@@ -400,27 +448,26 @@ async function togScr() {
   if (!mediaCall) return notif("Aloqa yo'q");
   
   if (sharing) {
-    // Ekran almashishni to'xtatish va mikrofonni qaytarish
     try {
       const dummyTrack = dummyStream.getVideoTracks()[0];
-      const micTrack = localStream.getAudioTracks()[0];
-      
       const vSender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === "video");
-      const aSender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === "audio");
-
       if (vSender && dummyTrack) await vSender.replaceTrack(dummyTrack);
-      if (aSender && micTrack) await aSender.replaceTrack(micTrack); // Ovozni mikrofonni qaytarish
-
+      
+      if(screenSource) screenSource.disconnect();
       sharing = false;
       document.getElementById("bscr").textContent = "🖥️";
       document.getElementById("bscr").classList.remove("on");
       if (conn && conn.open) conn.send({ type: "screen", on: false });
+      
+      // Kino to'xtaganda mikrofonni asl holatiga qaytarish
+      screenGain.gain.value = 0;
+      if(micOn) micGain.gain.value = 1.8; else micGain.gain.value = 0;
     } catch(e) {}
     return;
   }
 
   try {
-    // Kino uchun yuqori sifat va barqarorlik (1080p, 30 FPS)
+    // 1080p Full HD Sifat va barqarorlik
     const ss = await navigator.mediaDevices.getDisplayMedia({
       video: { 
         width: { ideal: 1920, max: 1920 }, 
@@ -431,39 +478,46 @@ async function togScr() {
     });
     
     const vt = ss.getVideoTracks()[0];
-    const at = ss.getAudioTracks()[0]; // Ekrandan kelayotgan ovoz
+    const at = ss.getAudioTracks()[0]; // Brauzerdan olingan kino ovozi
     
-    vt.contentHint = 'motion'; // Harakatlanuvchi videoni silliq qilish
+    vt.contentHint = 'detail'; // Sifatni ushlab turish
 
     const vSender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === "video");
-    const aSender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === "audio");
-
     if (!vSender) throw new Error("Video sender xatosi");
     await vSender.replaceTrack(vt);
 
-    // MUHIM: Ekran ovozini (kino ovozini) mikrofon o'rniga ulash
-    if (at && aSender) {
-      await aSender.replaceTrack(at);
+    // Kino ovozini Mixerga ulash
+    if (at) {
+      const screenStream = new MediaStream([at]);
+      screenSource = audioCtx.createMediaStreamSource(screenStream);
+      screenSource.connect(screenGain);
+    } else {
+      notif("Diqqat! Brauzerda 'Share audio' (Ovozni ulashish) tanlanmadi!");
     }
 
-    // Bitrate sozlamasi (Tiniq lekin qotmaydigan 2.5 Mbps)
+    // 1080p HD uchun Bitrate'ni oshirish (4.5 Mbps) va xiralikni to'xtatish
     const params = vSender.getParameters();
     if (!params.encodings) params.encodings = [{}];
-    params.encodings[0].maxBitrate = 2500000; // 2.5 Mbps
-    params.degradationPreference = "balanced"; // Internet pasaysa silliq tushirish
+    params.encodings[0].maxBitrate = 4500000; 
+    params.encodings[0].networkPriority = 'high';
+    params.degradationPreference = "maintain-resolution"; // Internet sekinlashsa ham xira qilmaydi!
     await vSender.setParameters(params);
 
     sharing = true;
     document.getElementById("bscr").textContent = "🛑";
     document.getElementById("bscr").classList.add("on");
     
-    notif("Ekran ulashildi! Ovoz ham uzatilmoqda 🎬🔊");
+    // Mikrofonni avtomatik o'chirish
+    if (micOn) togMic(); 
+    screenGain.gain.value = 1.0; // Kino ovozi to'liq balandlikda
+    
+    notif("Ekran ulashildi! HD Sifat 🎬");
     if (conn && conn.open) conn.send({ type: "screen", on: true });
     
-    vt.onended = () => togScr(); // Brauzerdagi "Stop sharing" bosilganda o'chadi
+    vt.onended = () => togScr();
   } catch (e) {
     console.error(e);
-    notif("Ekran ulashish bekor qilindi");
+    notif("Bekor qilindi");
   }
   showUI();
 }
