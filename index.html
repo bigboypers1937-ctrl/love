@@ -37,7 +37,7 @@ input:focus{border-color:var(--acc)}
 /* ============ THEATER SCREEN ============ */
 #s-call{position:fixed;inset:0;width:100%;height:100%;max-width:none;background:#000;z-index:100;padding:0;gap:0}
 #s-call.active{display:block}
-.theater{position:absolute;inset:0;overflow:hidden;background:#000;display:flex;justify-content:center;align-items:center}
+.theater{position:absolute;inset:0;overflow:hidden;background:#000;display:flex;justify-content:center;align-items:center;cursor:default}
 #rvid{width:100%;height:100%;object-fit:contain;background:#000;display:none}
 
 /* Placeholder */
@@ -47,28 +47,36 @@ input:focus{border-color:var(--acc)}
 .placeholder p{font-size:.85rem;color:rgba(255,255,255,.5);max-width:300px}
 
 /* Top Controls */
-.top-bar{position:absolute;top:15px;right:15px;z-index:20;display:flex;gap:8px}
+.top-bar{position:absolute;top:15px;right:15px;z-index:20;display:flex;gap:8px;transition:opacity 0.4s ease}
 .top-btn{display:flex;align-items:center;justify-content:center;gap:6px;background:rgba(0,0,0,.6);padding:8px 12px;border-radius:20px;backdrop-filter:blur(10px);border:1px solid var(--brd);color:#fff;font-size:.9rem;cursor:pointer;width:auto}
 .top-btn:active{transform:scale(.95)}
 .vol-control{display:flex;align-items:center;gap:8px}
 .vol-control input[type=range]{width:60px;accent-color:var(--acc);padding:0;margin:0;background:transparent;border:none}
 
-.rname{position:absolute;top:15px;left:15px;z-index:20;font-size:.75rem;color:#fff;background:rgba(0,0,0,.6);padding:8px 14px;border-radius:20px;backdrop-filter:blur(10px);border:1px solid var(--brd);display:flex;align-items:center;gap:8px}
+.rname{position:absolute;top:15px;left:15px;z-index:20;font-size:.75rem;color:#fff;background:rgba(0,0,0,.6);padding:8px 14px;border-radius:20px;backdrop-filter:blur(10px);border:1px solid var(--brd);display:flex;align-items:center;gap:8px;transition:opacity 0.4s ease}
 .dot-live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#00ff88;animation:pulse 1.4s infinite}
 
 /* Bottom Controls */
-.ctl{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:12px;z-index:30;background:rgba(20,20,25,.9);padding:12px 18px;border-radius:50px;backdrop-filter:blur(20px);border:1px solid var(--brd);box-shadow:0 10px 30px rgba(0,0,0,.7)}
+.ctl{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:12px;z-index:30;background:rgba(20,20,25,.9);padding:12px 18px;border-radius:50px;backdrop-filter:blur(20px);border:1px solid var(--brd);box-shadow:0 10px 30px rgba(0,0,0,.7);transition:opacity 0.4s ease}
 .ctl button{width:55px;height:55px;border-radius:50%;padding:0;font-size:1.5rem;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.05);color:#fff;box-shadow:none;display:flex;align-items:center;justify-content:center;transition:all .2s;position:relative}
 .ctl button:active{transform:scale(.9)}
 .ctl button.off{background:rgba(255,59,59,.3);color:#ff3b3b;border-color:rgba(255,59,59,.5)}
 .ctl button.end{background:var(--btn);border-color:transparent;box-shadow:0 0 15px rgba(255,107,158,.4)}
 .ctl button.on{background:var(--btn);border-color:transparent;box-shadow:0 0 15px rgba(255,107,158,.4)}
 
+/* Auto Hide Classes */
+.ui-hidden .rname,
+.ui-hidden .top-bar,
+.ui-hidden .ctl {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
 /* Notification badge for chat */
 .unread-badge{position:absolute;top:0;right:0;background:#ff3b3b;color:#fff;font-size:.7rem;font-weight:bold;width:20px;height:20px;border-radius:50%;display:none;align-items:center;justify-content:center;border:2px solid #000}
 .unread-badge.show{display:flex;animation:pulse 1s infinite}
 
-/* ============ CHAT DRAWER (Mobile Friendly) ============ */
+/* ============ CHAT DRAWER ============ */
 .chatbox{position:absolute;bottom:0;right:0;width:100%;max-width:380px;height:45vh;max-height:400px;background:rgba(15,10,18,.95);backdrop-filter:blur(20px);border-top:1px solid var(--brd);border-left:1px solid var(--brd);border-radius:24px 0 0 0;transform:translateX(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);z-index:40;display:flex;flex-direction:column;overflow:hidden}
 .chatbox.open{transform:translateX(0)}
 .chat-hdr{display:flex;align-items:center;justify-content:space-between;padding:12px 15px;border-bottom:1px solid var(--brd);font-weight:600;color:var(--acc);font-size:.95rem}
@@ -121,7 +129,8 @@ input:focus{border-color:var(--acc)}
 
 <!-- ================= THEATER (CALL) ================= -->
 <div id="s-call" class="screen">
-  <div class="theater" id="theater">
+  <!-- Ekranga tegilganda yoki sichqoncha qimirlaganda UI chiqadi -->
+  <div class="theater" id="theater" onmousemove="showUI()" onclick="showUI()" ontouchstart="showUI()">
     
     <video id="rvid" autoplay playsinline></video>
     
@@ -153,7 +162,7 @@ input:focus{border-color:var(--acc)}
     </div>
 
     <!-- Chat Drawer -->
-    <div class="chatbox" id="chatbox">
+    <div class="chatbox" id="chatbox" onclick="event.stopPropagation()">
       <div class="chat-hdr">
         <span>💬 Chat</span>
         <button onclick="togChat()">✕</button>
@@ -174,8 +183,7 @@ const peerConfig = {
   config: {
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun1.l.google.com:19302" },
-      { urls: "stun:stun2.l.google.com:19302" }
+      { urls: "stun:stun1.l.google.com:19302" }
     ]
   }
 };
@@ -187,6 +195,7 @@ let micOn = true, sharing = false;
 let dummyStream = null;
 let isRetrying = false;
 let unreadCount = 0;
+let uiTimer;
 
 // ==================== HELPERS ====================
 function show(id) {
@@ -216,15 +225,29 @@ function resetAll() {
   document.getElementById("ph").style.display = "flex";
   document.getElementById("bscr").classList.remove("on");
   document.getElementById("bscr").textContent = "🖥️";
+  document.getElementById("chatbox").classList.remove("open");
+  document.body.classList.remove("ui-hidden");
+  clearTimeout(uiTimer);
 }
 
-// Fullscreen logic
+// UI Auto-Hide Logic
+function showUI() {
+  document.body.classList.remove("ui-hidden");
+  clearTimeout(uiTimer);
+  
+  // Agar chat ochiq bo'lmasa, 6 soniyadan keyin yashirish
+  if (!document.getElementById("chatbox").classList.contains("open")) {
+    uiTimer = setTimeout(() => {
+      document.body.classList.add("ui-hidden");
+    }, 6000);
+  }
+}
+
 function toggleFullScreen() {
   const elem = document.getElementById("theater");
   if (!document.fullscreenElement) {
     if (elem.requestFullscreen) elem.requestFullscreen();
     else if (elem.webkitRequestFullscreen) elem.webkitRequestFullscreen();
-    else if (elem.msRequestFullscreen) elem.msRequestFullscreen();
   } else {
     if (document.exitFullscreen) document.exitFullscreen();
   }
@@ -237,35 +260,28 @@ async function ensureMedia() {
     localStream = await navigator.mediaDevices.getUserMedia({ 
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } 
     });
-    
     const canvas = document.createElement('canvas');
     canvas.width = 640; canvas.height = 480;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 640, 480);
     dummyStream = canvas.captureStream(1);
-    const dummyTrack = dummyStream.getVideoTracks()[0];
-    
-    localStream.addTrack(dummyTrack);
-    
+    localStream.addTrack(dummyStream.getVideoTracks()[0]);
   } catch (e) {
-    notif("Mikrofon ruxsati kerak!");
-    throw e;
+    notif("Mikrofon ruxsati kerak!"); throw e;
   }
   return localStream;
 }
 
-// ==================== HOST ====================
+// ==================== HOST & GUEST LOGIC ====================
 async function createHome() {
   if (isRetrying) return;
   try { await ensureMedia(); } catch (e) { alert("Mikrofon ruxsatini bering!"); return; }
-  
   resetAll();
   document.getElementById("btnjoin").disabled = true;
   const code = Math.floor(1000 + Math.random() * 9000).toString();
   const hostId = "kino" + code; 
   
   peer = new Peer(hostId, peerConfig);
-  
   peer.on("open", () => {
     isRetrying = false;
     document.getElementById("hcode").textContent = code;
@@ -276,34 +292,26 @@ async function createHome() {
   });
   
   peer.on("connection", c => {
-    conn = c;
-    setupConn(c);
+    conn = c; setupConn(c);
     c.on("open", () => {
       document.getElementById("hstat").textContent = "Ulandi!";
       document.getElementById("hstat").style.color = "#00ff88";
-      show("s-call");
+      show("s-call"); showUI();
     });
   });
-  
   peer.on("call", async c => {
     mediaCall = c;
     try { await ensureMedia(); c.answer(localStream); setupCall(c); } catch(e) {}
   });
-  
   peer.on("error", e => {
     if (e.type === "server-error") {
       document.getElementById("hstat").textContent = "Server band. Qayta urinilmoqda... ⏳";
       isRetrying = true;
       setTimeout(() => { isRetrying = false; createHome(); }, 2000);
-    } else {
-      document.getElementById("hstat").textContent = "Xato: " + e.type;
-      document.getElementById("hstat").style.color = "#ff5e5e";
-      document.getElementById("btnjoin").disabled = false;
     }
   });
 }
 
-// ==================== GUEST ====================
 async function join() {
   const code = document.getElementById("gcode").value.trim();
   const st = document.getElementById("gstat");
@@ -312,12 +320,10 @@ async function join() {
   try { await ensureMedia(); } catch (e) { alert("Mikrofon ruxsatini bering!"); return; }
   
   resetAll();
-  st.textContent = "Ulanilmoqda... ⏳";
-  btn.disabled = true;
+  st.textContent = "Ulanilmoqda... ⏳"; btn.disabled = true;
 
   const hostId = "kino" + code;
   peer = new Peer(peerConfig);
-  
   peer.on("error", e => { st.textContent = "Xato: " + e.type; btn.disabled = false; });
   peer.on("call", async c => {
     mediaCall = c;
@@ -325,22 +331,11 @@ async function join() {
   });
 
   await new Promise(res => peer.on("open", res));
-  try { conn = peer.connect(hostId, { reliable: true }); } catch (e) { st.textContent = "Xato"; btn.disabled = false; return; }
+  try { conn = peer.connect(hostId, { reliable: true }); } catch (e) { btn.disabled = false; return; }
   
   setupConn(conn);
-  
-  const timer = setTimeout(() => {
-    if (!conn || !conn.open) {
-      st.textContent = "Kod topilmadi yoki host oflayn.";
-      btn.disabled = false;
-      try { conn && conn.close(); } catch(e) {}
-    }
-  }, 20000);
-  
   conn.on("open", () => {
-    clearTimeout(timer);
-    st.textContent = "";
-    show("s-call");
+    st.textContent = ""; show("s-call"); showUI();
     setTimeout(() => {
       try { mediaCall = peer.call(hostId, localStream); setupCall(mediaCall); } catch(e) {}
     }, 300);
@@ -355,28 +350,19 @@ function setupConn(c) {
     if (!d || typeof d !== "object") return;
     if (d.type === "chat") {
       appendMsg(d.text, false);
-      // Unread badge logic
       if (!document.getElementById("chatbox").classList.contains("open")) {
-        unreadCount++;
-        updateUnread();
-        vib(50);
+        unreadCount++; updateUnread(); vib(50);
       }
-    }
-    else if (d.type === "hangup") {
-      notif("Suhbat tugadi");
-      cleanupCall(); resetAll(); show("s-main");
-    }
-    else if (d.type === "screen") {
+    } else if (d.type === "hangup") {
+      notif("Suhbat tugadi"); cleanupCall(); resetAll(); show("s-main");
+    } else if (d.type === "screen") {
       const rv = document.getElementById("rvid");
       const ph = document.getElementById("ph");
       if (d.on) {
-        rv.style.display = "block";
-        ph.style.display = "none";
-        document.getElementById("volSlider").value = 1;
-        rv.volume = 1;
+        rv.style.display = "block"; ph.style.display = "none";
+        document.getElementById("volSlider").value = 1; rv.volume = 1;
       } else {
-        rv.style.display = "none";
-        ph.style.display = "flex";
+        rv.style.display = "none"; ph.style.display = "flex";
       }
     }
   });
@@ -394,16 +380,12 @@ function setupConn(c) {
   });
 }
 
-// ==================== CALL SETUP ====================
 function setupCall(c) {
-  c.on("stream", stream => {
-    document.getElementById("rvid").srcObject = stream;
-  });
+  c.on("stream", stream => { document.getElementById("rvid").srcObject = stream; });
   c.on("close", () => {
     document.getElementById("rvid").srcObject = null;
     document.getElementById("rvid").style.display = "none";
     document.getElementById("ph").style.display = "flex";
-    notif("Aloqa uzildi");
   });
 }
 
@@ -417,7 +399,7 @@ function togMic() {
   const b = document.getElementById("bmic");
   b.textContent = micOn ? "🎤" : "🔇";
   b.classList.toggle("off", !micOn);
-  vib(15);
+  vib(15); showUI();
 }
 
 async function togScr() {
@@ -429,31 +411,40 @@ async function togScr() {
       const sender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === "video");
       if (sender && dummyTrack) await sender.replaceTrack(dummyTrack);
       sharing = false;
-      const b = document.getElementById("bscr");
-      b.textContent = "🖥️";
-      b.classList.remove("on");
-      if (conn && conn.open) try { conn.send({ type: "screen", on: false }); } catch(e) {}
-      vib(15);
-    } catch(e) { console.error(e); }
+      document.getElementById("bscr").textContent = "🖥️";
+      document.getElementById("bscr").classList.remove("on");
+      if (conn && conn.open) conn.send({ type: "screen", on: false });
+    } catch(e) {}
     return;
   }
 
   try {
+    // Kino uchun optimallashtirilgan sozlamalar (720p, 24 FPS)
     const ss = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: 30 } },
+      video: { 
+        width: { max: 1280 }, 
+        height: { max: 720 }, 
+        frameRate: { ideal: 24, max: 30 } 
+      },
       audio: true 
     });
     
     const vt = ss.getVideoTracks()[0];
-    const sender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === "video");
+    vt.contentHint = 'motion'; // Tez harakatlanuvchi sahnalar uchun optimallashtiradi
     
-    if (!sender) throw new Error("Video sender topilmadi");
+    const sender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === "video");
+    if (!sender) throw new Error("Xato");
     await sender.replaceTrack(vt);
     
+    // Bitrate'ni cheklash (qotmasligi uchun)
+    const params = sender.getParameters();
+    if (!params.encodings) params.encodings = [{}];
+    params.encodings[0].maxBitrate = 1500000; // 1.5 Mbps
+    await sender.setParameters(params);
+
     sharing = true;
-    const b = document.getElementById("bscr");
-    b.textContent = "🛑";
-    b.classList.add("on");
+    document.getElementById("bscr").textContent = "🛑";
+    document.getElementById("bscr").classList.add("on");
     
     if (micOn) {
       togMic();
@@ -461,13 +452,12 @@ async function togScr() {
     } else {
       notif("Ekran ulashildi 🎬");
     }
-
-    if (conn && conn.open) try { conn.send({ type: "screen", on: true }); } catch(e) {}
+    if (conn && conn.open) conn.send({ type: "screen", on: true });
     vt.onended = () => togScr();
-    vib(30);
   } catch (e) {
-    notif("Ekran ulashish bekor qilindi");
+    notif("Bekor qilindi");
   }
+  showUI();
 }
 
 function togChat() {
@@ -475,12 +465,12 @@ function togChat() {
   cb.classList.toggle("open");
   
   if (cb.classList.contains("open")) {
-    unreadCount = 0;
-    updateUnread();
+    unreadCount = 0; updateUnread();
     setTimeout(() => document.getElementById("inp-call").focus(), 300);
     const m = document.getElementById("msgs-call");
     m.scrollTop = m.scrollHeight;
   }
+  showUI();
 }
 
 function updateUnread() {
@@ -508,10 +498,8 @@ function cleanupCall() {
 }
 
 function hangup() {
-  if (conn && conn.open) try { conn.send({ type: "hangup" }); } catch(e) {}
-  cleanupCall();
-  resetAll();
-  show("s-main");
+  if (conn && conn.open) conn.send({ type: "hangup" });
+  cleanupCall(); resetAll(); show("s-main");
   vib(40);
 }
 
@@ -526,7 +514,8 @@ function send() {
       appendMsg(v, true);
       i.value = "";
     } catch(e) { notif("Xato"); }
-  } else notif("Ulanish yo'q");
+  }
+  showUI();
 }
 
 function appendMsg(t, me) {
