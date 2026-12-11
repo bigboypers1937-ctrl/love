@@ -53,8 +53,11 @@ input:focus{border-color:var(--acc)}
 .vol-control{display:flex;align-items:center;gap:8px}
 .vol-control input[type=range]{width:60px;accent-color:var(--acc);padding:0;margin:0;background:transparent;border:none}
 
-.rname{position:absolute;top:15px;left:15px;z-index:20;font-size:.75rem;color:#fff;background:rgba(0,0,0,.6);padding:8px 14px;border-radius:20px;backdrop-filter:blur(10px);border:1px solid var(--brd);display:flex;align-items:center;gap:8px;transition:opacity 0.4s ease}
-.dot-live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#00ff88;animation:pulse 1.4s infinite}
+/* Status Indicator */
+.status-badge{position:absolute;top:15px;left:15px;z-index:20;font-size:.75rem;color:#fff;background:rgba(0,0,0,.6);padding:8px 14px;border-radius:20px;backdrop-filter:blur(10px);border:1px solid var(--brd);display:flex;align-items:center;gap:8px;transition:all 0.3s}
+.status-badge .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff3b3b;box-shadow:0 0 8px #ff3b3b;}
+.status-badge.online .dot{background:#00ff88;box-shadow:0 0 8px #00ff88;animation:pulse 1.4s infinite;}
+.status-badge.online{border-color:rgba(0,255,136,.3);}
 
 /* Bottom Controls */
 .ctl{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:12px;z-index:30;background:rgba(20,20,25,.9);padding:12px 18px;border-radius:50px;backdrop-filter:blur(20px);border:1px solid var(--brd);box-shadow:0 10px 30px rgba(0,0,0,.7);transition:opacity 0.4s ease}
@@ -65,7 +68,7 @@ input:focus{border-color:var(--acc)}
 .ctl button.on{background:var(--btn);border-color:transparent;box-shadow:0 0 15px rgba(255,107,158,.4)}
 
 /* Auto Hide Classes */
-.ui-hidden .rname,
+.ui-hidden .status-badge,
 .ui-hidden .top-bar,
 .ui-hidden .ctl {
   opacity: 0 !important;
@@ -139,7 +142,10 @@ input:focus{border-color:var(--acc)}
       <p>Ekran (🖥️) tugmasini bosib, birga kino ko'rishni boshlang.</p>
     </div>
 
-    <div class="rname"><span class="dot-live"></span> Aloqa</div>
+    <!-- Status Indicator (Online/Offline) -->
+    <div class="status-badge" id="statusBadge">
+      <span class="dot"></span> <span id="statusText">Kutilmoqda...</span>
+    </div>
     
     <!-- Top Bar (Volume & Fullscreen) -->
     <div class="top-bar">
@@ -196,7 +202,7 @@ let isRetrying = false;
 let unreadCount = 0;
 let uiTimer;
 
-// Audio Mixer Variables
+// Audio Mixer
 let audioCtx = null;
 let mixDest = null;
 let micGain = null;
@@ -218,6 +224,18 @@ function notif(t) {
 }
 function vib(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch(e) {} }
 
+function updateStatus(isOnline) {
+  const badge = document.getElementById("statusBadge");
+  const text = document.getElementById("statusText");
+  if (isOnline) {
+    badge.classList.add("online");
+    text.textContent = "Onlayn";
+  } else {
+    badge.classList.remove("online");
+    text.textContent = "Oflayn";
+  }
+}
+
 function resetAll() {
   try { conn && conn.close(); } catch(e) {}
   try { mediaCall && mediaCall.close(); } catch(e) {}
@@ -228,6 +246,8 @@ function resetAll() {
   sharing = false;
   unreadCount = 0;
   updateUnread();
+  updateStatus(false);
+  
   document.getElementById("rvid").srcObject = null;
   document.getElementById("rvid").style.display = "none";
   document.getElementById("ph").style.display = "flex";
@@ -256,7 +276,7 @@ function toggleFullScreen() {
   }
 }
 
-// ==================== AUDIO MIXER (3X MIC BOOST) ====================
+// ==================== AUDIO MIXER ====================
 async function setupAudioMixer() {
   try {
     if(audioCtx) return;
@@ -265,15 +285,13 @@ async function setupAudioMixer() {
     
     mixDest = audioCtx.createMediaStreamDestination();
     
-    // 1. Mikrofon (3x kuchaytirilgan)
     const micStream = await navigator.mediaDevices.getUserMedia({ 
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } 
     });
     const micSrc = audioCtx.createMediaStreamSource(micStream);
     micGain = audioCtx.createGain();
-    micGain.gain.value = 3.0; // 3 BARAVAR KUCHAYTIRISH
+    micGain.gain.value = 3.0; 
     
-    // Xirillashni oldini olish uchun Kompressor
     const compressor = audioCtx.createDynamicsCompressor();
     compressor.threshold.value = -24; 
     compressor.knee.value = 30;
@@ -285,15 +303,12 @@ async function setupAudioMixer() {
     micGain.connect(compressor);
     compressor.connect(mixDest);
     
-    // 2. Kino ovozi (Ekran ulanganda ulanadi)
     screenGain = audioCtx.createGain();
-    screenGain.gain.value = 0; // Boshida 0, chunki kino hali qo'yilmagan
+    screenGain.gain.value = 0; 
     screenGain.connect(mixDest);
     
-    // Yakuniy ovoz oqimi (Mikrofon + Kino)
     const finalAudioTrack = mixDest.stream.getAudioTracks()[0];
 
-    // Orqa fon uchun qora video
     const canvas = document.createElement('canvas');
     canvas.width = 640; canvas.height = 480;
     const ctx = canvas.getContext('2d');
@@ -315,7 +330,7 @@ async function createHome() {
   if (isRetrying) return;
   try { await setupAudioMixer(); } catch (e) { alert("Mikrofon ruxsatini bering!"); return; }
   resetAll();
-  try { await setupAudioMixer(); } catch(e) {} // Resetdan keyin qayta yoqish
+  try { await setupAudioMixer(); } catch(e) {} 
   
   document.getElementById("btnjoin").disabled = true;
   const code = Math.floor(1000 + Math.random() * 9000).toString();
@@ -336,6 +351,7 @@ async function createHome() {
     c.on("open", () => {
       document.getElementById("hstat").textContent = "Ulandi!";
       document.getElementById("hstat").style.color = "#00ff88";
+      updateStatus(true); // Yashil chiroq
       show("s-call"); showUI();
     });
   });
@@ -376,7 +392,9 @@ async function join() {
   
   setupConn(conn);
   conn.on("open", () => {
-    st.textContent = ""; show("s-call"); showUI();
+    st.textContent = ""; 
+    updateStatus(true); // Yashil chiroq
+    show("s-call"); showUI();
     setTimeout(() => {
       try { mediaCall = peer.call(hostId, localStream); setupCall(mediaCall); } catch(e) {}
     }, 300);
@@ -410,6 +428,7 @@ function setupConn(c) {
   c.on("close", () => {
     if (conn === c) {
       conn = null;
+      updateStatus(false); // Qizil chiroq
       if (mediaCall) { try { mediaCall.close(); } catch(e) {} mediaCall = null; }
       notif("Aloqa uzildi");
       setTimeout(() => {
@@ -422,7 +441,19 @@ function setupConn(c) {
 }
 
 function setupCall(c) {
-  c.on("stream", stream => { document.getElementById("rvid").srcObject = stream; });
+  c.on("stream", stream => { 
+    const rv = document.getElementById("rvid");
+    rv.srcObject = stream; 
+    
+    // Kechikish (Buffer) sozlamasi - qotishlarni yo'qotish uchun 1 sekund bufer
+    try {
+      const receiver = c.peerConnection.getReceivers().find(r => r.track.kind === 'video');
+      if (receiver && 'playoutDelayHint' in receiver) {
+        receiver.playoutDelayHint = 0.8; // 800 millisekund kechikish (silliqlik uchun)
+      }
+    } catch(e) {}
+  });
+  
   c.on("close", () => {
     document.getElementById("rvid").srcObject = null;
     document.getElementById("rvid").style.display = "none";
@@ -436,17 +467,17 @@ function togMic() {
   micOn = !micOn;
   
   if (micOn) {
-    micGain.gain.value = 3.0; // Mikrofon 3x kuchaytirildi
+    micGain.gain.value = 3.0; 
     if (sharing) {
-      screenGain.gain.value = 0.15; // Kino ovozi 15% ga pasayadi (Ducking)
+      screenGain.gain.value = 0.15; 
       notif("Mikrofon 3x yoqildi. Kino ovozi pasaytirildi 🎤🔉");
     }
     const b = document.getElementById("bmic");
     b.textContent = "🎤";
     b.classList.remove("off");
   } else {
-    micGain.gain.value = 0; // Mikrofon o'chirildi
-    if (sharing) screenGain.gain.value = 1.0; // Kino ovozi 100% qaytadi
+    micGain.gain.value = 0; 
+    if (sharing) screenGain.gain.value = 1.0; 
     const b = document.getElementById("bmic");
     b.textContent = "🔇";
     b.classList.add("off");
@@ -469,7 +500,6 @@ async function togScr() {
       document.getElementById("bscr").classList.remove("on");
       if (conn && conn.open) conn.send({ type: "screen", on: false });
       
-      // Kino to'xtaganda ovozlarni asl holatiga qaytarish
       screenGain.gain.value = 0;
       if(micOn) micGain.gain.value = 3.0; else micGain.gain.value = 0;
     } catch(e) {}
@@ -477,7 +507,6 @@ async function togScr() {
   }
 
   try {
-    // 1080p Full HD Sifat
     const ss = await navigator.mediaDevices.getDisplayMedia({
       video: { 
         width: { ideal: 1920, max: 1920 }, 
@@ -496,7 +525,6 @@ async function togScr() {
     if (!vSender) throw new Error("Video sender xatosi");
     await vSender.replaceTrack(vt);
 
-    // Kino ovozini Mixerga ulash
     if (at) {
       const screenStream = new MediaStream([at]);
       screenSource = audioCtx.createMediaStreamSource(screenStream);
@@ -505,21 +533,20 @@ async function togScr() {
       notif("Diqqat! Brauzerda 'Share audio' (Ovoz) tanlanmadi!");
     }
 
-    // 1080p HD uchun Bitrate'ni oshirish (4.5 Mbps)
+    // 1080p HD uchun Bitrate 3.5 Mbps (Barqarorlik uchun)
     const params = vSender.getParameters();
     if (!params.encodings) params.encodings = [{}];
-    params.encodings[0].maxBitrate = 4500000; 
+    params.encodings[0].maxBitrate = 3500000; 
     params.encodings[0].networkPriority = 'high';
-    params.degradationPreference = "maintain-resolution";
+    params.degradationPreference = "balanced"; // Qotishni oldini olish uchun
     await vSender.setParameters(params);
 
     sharing = true;
     document.getElementById("bscr").textContent = "🛑";
     document.getElementById("bscr").classList.add("on");
     
-    // Mikrofonni avtomatik o'chirish
     if (micOn) togMic(); 
-    screenGain.gain.value = 1.0; // Kino ovozi to'liq balandlikda
+    screenGain.gain.value = 1.0; 
     
     notif("Ekran ulashildi! HD Sifat 🎬");
     if (conn && conn.open) conn.send({ type: "screen", on: true });
