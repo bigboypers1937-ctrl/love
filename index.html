@@ -156,14 +156,14 @@ input:focus{border-color:var(--acc)}
 
 <script>
 // ==================== TURN CONFIG ====================
+// Faqat eng ishonchli STUN serverlar (qo'shimcha TURN serverlarsiz)
 const peerConfig = {
   config: {
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
       { urls: "stun:stun1.l.google.com:19302" },
-      { urls: "stun:stun.relay.metered.ca:80" },
-      { urls: "turn:global.relay.metered.ca:80", username: "e8f3a1b2c4d5e6f7a8b9c0d1", credential: "Xk9mP2nQ5rT8wY1z" },
-      { urls: "turn:global.relay.metered.ca:443", username: "e8f3a1b2c4d5e6f7a8b9c0d1", credential: "Xk9mP2nQ5rT8wY1z" }
+      { urls: "stun:stun2.l.google.com:19302" },
+      { urls: "stun:stun3.l.google.com:19302" }
     ]
   }
 };
@@ -173,6 +173,7 @@ let peer = null, conn = null, mediaCall = null;
 let localStream = null;
 let micOn = true, sharing = false;
 let dummyStream = null;
+let isRetrying = false;
 
 // ==================== HELPERS ====================
 function show(id) {
@@ -202,7 +203,7 @@ function resetAll() {
   document.getElementById("bscr").textContent = "🖥️";
 }
 
-// ==================== MEDIA (AUDIO ONLY) ====================
+// ==================== MEDIA ====================
 async function ensureMedia() {
   if (localStream) return localStream;
   try {
@@ -232,6 +233,7 @@ async function ensureMedia() {
 
 // ==================== HOST ====================
 async function createHome() {
+  if (isRetrying) return;
   try {
     await ensureMedia();
   } catch (e) {
@@ -240,12 +242,15 @@ async function createHome() {
   }
   resetAll();
   document.getElementById("btnjoin").disabled = true;
+  
+  // Xatolikni oldini olish uchun ID'da chiziqcha ishlatilmaydi
   const code = Math.floor(1000 + Math.random() * 9000).toString();
-  const hostId = "kino-" + code;
+  const hostId = "kino" + code; 
   
   peer = new Peer(hostId, peerConfig);
   
   peer.on("open", () => {
+    isRetrying = false;
     document.getElementById("hcode").textContent = code;
     document.getElementById("hstat").textContent = "Ulanish kutilmoqda... ⏳";
     document.getElementById("hstat").style.color = "var(--acc)";
@@ -273,9 +278,21 @@ async function createHome() {
   });
   
   peer.on("error", e => {
-    document.getElementById("hstat").textContent = "Xato: " + e.type;
-    document.getElementById("hstat").style.color = "#ff5e5e";
-    document.getElementById("btnjoin").disabled = false;
+    console.error("Host error:", e);
+    if (e.type === "server-error") {
+      // Server band bo'lsa avtomatik qayta urinish
+      document.getElementById("hstat").textContent = "Server band. Qayta urinilmoqda... ⏳";
+      document.getElementById("btnjoin").disabled = true;
+      isRetrying = true;
+      setTimeout(() => {
+        isRetrying = false;
+        createHome();
+      }, 2000);
+    } else {
+      document.getElementById("hstat").textContent = "Xato: " + e.type;
+      document.getElementById("hstat").style.color = "#ff5e5e";
+      document.getElementById("btnjoin").disabled = false;
+    }
   });
 }
 
@@ -299,10 +316,11 @@ async function join() {
   st.style.color = "var(--acc)";
   btn.disabled = true;
 
-  const hostId = "kino-" + code;
+  const hostId = "kino" + code; // Bu yerdagi ID ham o'zgardi
   peer = new Peer(peerConfig);
   
   peer.on("error", e => {
+    console.error("Guest error:", e);
     st.textContent = "Xato: " + e.type;
     st.style.color = "#ff5e5e";
     btn.disabled = false;
@@ -442,7 +460,6 @@ async function togScr() {
     b.textContent = "🛑";
     b.classList.add("on");
     
-    // Aqlli tizim: Kino yoqilganda aks sado bo'lmasligi uchun mikrofon avtomatik o'chadi
     if (micOn) {
       togMic();
       notif("Aks sado bo'lmasligi uchun mikrofon o'chirildi 🎤🔇");
