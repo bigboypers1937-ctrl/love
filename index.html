@@ -351,7 +351,7 @@ async function createHome() {
     c.on("open", () => {
       document.getElementById("hstat").textContent = "Ulandi!";
       document.getElementById("hstat").style.color = "#00ff88";
-      updateStatus(true); // Yashil chiroq
+      updateStatus(true); 
       show("s-call"); showUI();
     });
   });
@@ -393,7 +393,7 @@ async function join() {
   setupConn(conn);
   conn.on("open", () => {
     st.textContent = ""; 
-    updateStatus(true); // Yashil chiroq
+    updateStatus(true); 
     show("s-call"); showUI();
     setTimeout(() => {
       try { mediaCall = peer.call(hostId, localStream); setupCall(mediaCall); } catch(e) {}
@@ -428,7 +428,7 @@ function setupConn(c) {
   c.on("close", () => {
     if (conn === c) {
       conn = null;
-      updateStatus(false); // Qizil chiroq
+      updateStatus(false); 
       if (mediaCall) { try { mediaCall.close(); } catch(e) {} mediaCall = null; }
       notif("Aloqa uzildi");
       setTimeout(() => {
@@ -445,11 +445,11 @@ function setupCall(c) {
     const rv = document.getElementById("rvid");
     rv.srcObject = stream; 
     
-    // Kechikish (Buffer) sozlamasi - qotishlarni yo'qotish uchun 1 sekund bufer
+    // Kechikishni oldini olish (Realtime playback)
     try {
       const receiver = c.peerConnection.getReceivers().find(r => r.track.kind === 'video');
       if (receiver && 'playoutDelayHint' in receiver) {
-        receiver.playoutDelayHint = 0.8; // 800 millisekund kechikish (silliqlik uchun)
+        receiver.playoutDelayHint = 0; // 0 = Kechikishsiz, real vaqtda ijro etish
       }
     } catch(e) {}
   });
@@ -511,7 +511,7 @@ async function togScr() {
       video: { 
         width: { ideal: 1920, max: 1920 }, 
         height: { ideal: 1080, max: 1080 }, 
-        frameRate: { ideal: 30, max: 30 } 
+        frameRate: { ideal: 30, max: 60 } 
       },
       audio: true 
     });
@@ -519,7 +519,8 @@ async function togScr() {
     const vt = ss.getVideoTracks()[0];
     const at = ss.getAudioTracks()[0]; 
     
-    vt.contentHint = 'detail';
+    // ENG MUHIM SOZLAMA: 'motion' (Harakatlanish) rejimi
+    vt.contentHint = 'motion'; 
 
     const vSender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === "video");
     if (!vSender) throw new Error("Video sender xatosi");
@@ -533,12 +534,14 @@ async function togScr() {
       notif("Diqqat! Brauzerda 'Share audio' (Ovoz) tanlanmadi!");
     }
 
-    // 1080p HD uchun Bitrate 3.5 Mbps (Barqarorlik uchun)
+    // Silliq va kechikishsiz uzatish (maintain-framerate)
     const params = vSender.getParameters();
     if (!params.encodings) params.encodings = [{}];
-    params.encodings[0].maxBitrate = 3500000; 
+    params.encodings[0].maxBitrate = 4000000; 
+    params.encodings[0].maxFramerate = 30;
     params.encodings[0].networkPriority = 'high';
-    params.degradationPreference = "balanced"; // Qotishni oldini olish uchun
+    // Tasvir orqada qolmasligi uchun framerate'ni ustun ko'ramiz
+    params.degradationPreference = "maintain-framerate"; 
     await vSender.setParameters(params);
 
     sharing = true;
@@ -548,7 +551,7 @@ async function togScr() {
     if (micOn) togMic(); 
     screenGain.gain.value = 1.0; 
     
-    notif("Ekran ulashildi! HD Sifat 🎬");
+    notif("Ekran ulashildi! Silliq rejim 🎬");
     if (conn && conn.open) conn.send({ type: "screen", on: true });
     
     vt.onended = () => togScr();
