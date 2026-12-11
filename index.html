@@ -202,12 +202,16 @@ let isRetrying = false;
 let unreadCount = 0;
 let uiTimer;
 
-// Audio Mixer
+// Audio Mixer (Chiquvchi ovoz)
 let audioCtx = null;
 let mixDest = null;
 let micGain = null;
 let screenGain = null;
 let screenSource = null;
+
+// Incoming Audio (Kiruvchi ovozni kuchaytirish)
+let incomingAudioCtx = null;
+let incomingGain = null;
 
 // ==================== HELPERS ====================
 function show(id) {
@@ -241,8 +245,9 @@ function resetAll() {
   try { mediaCall && mediaCall.close(); } catch(e) {}
   try { peer && peer.destroy(); } catch(e) {}
   try { if(audioCtx) audioCtx.close(); } catch(e) {}
+  try { if(incomingAudioCtx) incomingAudioCtx.close(); } catch(e) {}
   
-  conn = null; peer = null; mediaCall = null; audioCtx = null;
+  conn = null; peer = null; mediaCall = null; audioCtx = null; incomingAudioCtx = null;
   sharing = false;
   unreadCount = 0;
   updateUnread();
@@ -250,6 +255,7 @@ function resetAll() {
   
   document.getElementById("rvid").srcObject = null;
   document.getElementById("rvid").style.display = "none";
+  document.getElementById("rvid").muted = false;
   document.getElementById("ph").style.display = "flex";
   document.getElementById("bscr").classList.remove("on");
   document.getElementById("bscr").textContent = "🖥️";
@@ -276,7 +282,7 @@ function toggleFullScreen() {
   }
 }
 
-// ==================== AUDIO MIXER ====================
+// ==================== OUTGOING AUDIO MIXER ====================
 async function setupAudioMixer() {
   try {
     if(audioCtx) return;
@@ -286,20 +292,16 @@ async function setupAudioMixer() {
     mixDest = audioCtx.createMediaStreamDestination();
     
     const micStream = await navigator.mediaDevices.getUserMedia({ 
-      audio: { 
-        echoCancellation: false, 
-        noiseSuppression: false, 
-        autoGainControl: true 
-      } 
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } 
     });
     const micSrc = audioCtx.createMediaStreamSource(micStream);
     micGain = audioCtx.createGain();
-    micGain.gain.value = 2.5; 
+    micGain.gain.value = 4.0; // Mikrofon 4 baravar kuchaytirildi!
     
     const compressor = audioCtx.createDynamicsCompressor();
-    compressor.threshold.value = -24; 
-    compressor.knee.value = 30;
-    compressor.ratio.value = 12;
+    compressor.threshold.value = -40; // Past ovozlarni ham ushlab qolish
+    compressor.knee.value = 40;
+    compressor.ratio.value = 20;
     compressor.attack.value = 0.003;
     compressor.release.value = 0.25;
 
@@ -327,6 +329,24 @@ async function setupAudioMixer() {
     notif("Mikrofon ruxsati kerak!");
     throw e;
   }
+}
+
+// ==================== INCOMING AUDIO BOOST ====================
+function setupIncomingAudio(stream) {
+  if (!stream.getAudioTracks().length) return;
+  
+  if (!incomingAudioCtx) {
+    incomingAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (incomingAudioCtx.state === 'suspended') incomingAudioCtx.resume();
+
+  if (incomingGain) incomingGain.disconnect();
+
+  const source = incomingAudioCtx.createMediaStreamSource(stream);
+  incomingGain = incomingAudioCtx.createGain();
+  incomingGain.gain.value = 3.0; // Qarshi tomondan kelayotgan ovoz 3x kuchaytirildi!
+  source.connect(incomingGain);
+  incomingGain.connect(incomingAudioCtx.destination);
 }
 
 // ==================== HOST & GUEST ====================
@@ -449,19 +469,24 @@ function setupCall(c) {
     const rv = document.getElementById("rvid");
     rv.srcObject = stream; 
     
-    // VIDEO KECHIKISHINI TO'G'RILASH (Ovoz va Tasvir birga borishi uchun)
+    // Videoni ovozini o'chirib, ovozni alohida kuchaytirgichga ulaymiz
+    rv.muted = true; 
+    setupIncomingAudio(stream);
+    
     try {
       const receiver = c.peerConnection.getReceivers().find(r => r.track.kind === 'video');
       if (receiver && 'playoutDelayHint' in receiver) {
-        receiver.playoutDelayHint = 0.15; // 150 millisekund bufer (qotmaydi, lekin ovozdan orqada qolmaydi)
+        receiver.playoutDelayHint = 0.15; 
       }
     } catch(e) {}
   });
   
   c.on("close", () => {
     document.getElementById("rvid").srcObject = null;
+    document.getElementById("rvid").muted = false;
     document.getElementById("rvid").style.display = "none";
     document.getElementById("ph").style.display = "flex";
+    if (incomingGain) incomingGain.disconnect();
   });
 }
 
@@ -473,9 +498,9 @@ async function togMic() {
   micOn = !micOn;
   
   if (micOn) {
-    micGain.gain.value = 2.5; 
+    micGain.gain.value = 4.0; 
     if (sharing) {
-      screenGain.gain.value = 0.15; 
+      screenGain.gain.value = 0.1; // Kino ovozi 10% ga tushadi
       notif("Mikrofon yoqildi. Kino ovozi pasaytirildi 🎤🔉");
     }
     const b = document.getElementById("bmic");
@@ -510,13 +535,12 @@ async function togScr() {
       if (conn && conn.open) conn.send({ type: "screen", on: false });
       
       screenGain.gain.value = 0;
-      if(micOn) micGain.gain.value = 2.5; else micGain.gain.value = 0;
+      if(micOn) micGain.gain.value = 4.0; else micGain.gain.value = 0;
     } catch(e) {}
     return;
   }
 
   try {
-    // Silliq va kechikishsiz uzatish uchun 720p (1280x720) tanlandi
     const ss = await navigator.mediaDevices.getDisplayMedia({
       video: { 
         width: { ideal: 1280, max: 1280 }, 
@@ -543,13 +567,12 @@ async function togScr() {
       notif("Diqqat! Brauzerda 'Share audio' (Ovoz) tanlanmadi!");
     }
 
-    // BITRATE'NI PASAYTIRISH: Kechikish va qotishlarni yo'q qiladi
     const params = vSender.getParameters();
     if (!params.encodings) params.encodings = [{}];
-    params.encodings[0].maxBitrate = 1200000; // 1.2 Mbps (Tez va silliq)
+    params.encodings[0].maxBitrate = 1200000; 
     params.encodings[0].maxFramerate = 30;
     params.encodings[0].networkPriority = 'high';
-    params.degradationPreference = "maintain-framerate"; // Tiniqlikdan ko'ra silliqlikni ustun ko'radi
+    params.degradationPreference = "maintain-framerate"; 
     await vSender.setParameters(params);
 
     sharing = true;
@@ -557,7 +580,7 @@ async function togScr() {
     document.getElementById("bscr").classList.add("on");
     
     if (micOn) {
-      screenGain.gain.value = 0.15; 
+      screenGain.gain.value = 0.1; // Kino ovozi 10% ga tushadi
       notif("Ekran ulashildi. Mikrofon yoqilgan 🎬🎤");
     } else {
       screenGain.gain.value = 1.0; 
@@ -601,9 +624,11 @@ function cleanupCall() {
   try { mediaCall && mediaCall.close(); } catch(e) {}
   mediaCall = null;
   document.getElementById("rvid").srcObject = null;
+  document.getElementById("rvid").muted = false;
   document.getElementById("rvid").style.display = "none";
   document.getElementById("ph").style.display = "flex";
   document.getElementById("chatbox").classList.remove("open");
+  if (incomingGain) incomingGain.disconnect();
   if (sharing) {
     sharing = false;
     document.getElementById("bscr").classList.remove("on");
