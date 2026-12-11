@@ -286,11 +286,15 @@ async function setupAudioMixer() {
     mixDest = audioCtx.createMediaStreamDestination();
     
     const micStream = await navigator.mediaDevices.getUserMedia({ 
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } 
+      audio: { 
+        echoCancellation: false, 
+        noiseSuppression: false, 
+        autoGainControl: true 
+      } 
     });
     const micSrc = audioCtx.createMediaStreamSource(micStream);
     micGain = audioCtx.createGain();
-    micGain.gain.value = 3.0; 
+    micGain.gain.value = 2.5; 
     
     const compressor = audioCtx.createDynamicsCompressor();
     compressor.threshold.value = -24; 
@@ -445,11 +449,11 @@ function setupCall(c) {
     const rv = document.getElementById("rvid");
     rv.srcObject = stream; 
     
-    // Kechikishni oldini olish (Realtime playback)
+    // VIDEO KECHIKISHINI TO'G'RILASH (Ovoz va Tasvir birga borishi uchun)
     try {
       const receiver = c.peerConnection.getReceivers().find(r => r.track.kind === 'video');
       if (receiver && 'playoutDelayHint' in receiver) {
-        receiver.playoutDelayHint = 0; // 0 = Kechikishsiz, real vaqtda ijro etish
+        receiver.playoutDelayHint = 0.15; // 150 millisekund bufer (qotmaydi, lekin ovozdan orqada qolmaydi)
       }
     } catch(e) {}
   });
@@ -462,24 +466,28 @@ function setupCall(c) {
 }
 
 // ==================== CONTROLS ====================
-function togMic() {
+async function togMic() {
   if (!micGain || !screenGain) return;
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  
   micOn = !micOn;
   
   if (micOn) {
-    micGain.gain.value = 3.0; 
+    micGain.gain.value = 2.5; 
     if (sharing) {
       screenGain.gain.value = 0.15; 
-      notif("Mikrofon 3x yoqildi. Kino ovozi pasaytirildi 🎤🔉");
+      notif("Mikrofon yoqildi. Kino ovozi pasaytirildi 🎤🔉");
     }
     const b = document.getElementById("bmic");
     b.textContent = "🎤";
     b.classList.remove("off");
+    b.classList.add("on");
   } else {
     micGain.gain.value = 0; 
     if (sharing) screenGain.gain.value = 1.0; 
     const b = document.getElementById("bmic");
     b.textContent = "🔇";
+    b.classList.remove("on");
     b.classList.add("off");
   }
   vib(15); showUI();
@@ -487,6 +495,7 @@ function togMic() {
 
 async function togScr() {
   if (!mediaCall) return notif("Aloqa yo'q");
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
   
   if (sharing) {
     try {
@@ -501,17 +510,18 @@ async function togScr() {
       if (conn && conn.open) conn.send({ type: "screen", on: false });
       
       screenGain.gain.value = 0;
-      if(micOn) micGain.gain.value = 3.0; else micGain.gain.value = 0;
+      if(micOn) micGain.gain.value = 2.5; else micGain.gain.value = 0;
     } catch(e) {}
     return;
   }
 
   try {
+    // Silliq va kechikishsiz uzatish uchun 720p (1280x720) tanlandi
     const ss = await navigator.mediaDevices.getDisplayMedia({
       video: { 
-        width: { ideal: 1920, max: 1920 }, 
-        height: { ideal: 1080, max: 1080 }, 
-        frameRate: { ideal: 30, max: 60 } 
+        width: { ideal: 1280, max: 1280 }, 
+        height: { ideal: 720, max: 720 }, 
+        frameRate: { ideal: 30, max: 30 } 
       },
       audio: true 
     });
@@ -519,7 +529,6 @@ async function togScr() {
     const vt = ss.getVideoTracks()[0];
     const at = ss.getAudioTracks()[0]; 
     
-    // ENG MUHIM SOZLAMA: 'motion' (Harakatlanish) rejimi
     vt.contentHint = 'motion'; 
 
     const vSender = mediaCall.peerConnection.getSenders().find(s => s.track && s.track.kind === "video");
@@ -534,24 +543,27 @@ async function togScr() {
       notif("Diqqat! Brauzerda 'Share audio' (Ovoz) tanlanmadi!");
     }
 
-    // Silliq va kechikishsiz uzatish (maintain-framerate)
+    // BITRATE'NI PASAYTIRISH: Kechikish va qotishlarni yo'q qiladi
     const params = vSender.getParameters();
     if (!params.encodings) params.encodings = [{}];
-    params.encodings[0].maxBitrate = 4000000; 
+    params.encodings[0].maxBitrate = 1200000; // 1.2 Mbps (Tez va silliq)
     params.encodings[0].maxFramerate = 30;
     params.encodings[0].networkPriority = 'high';
-    // Tasvir orqada qolmasligi uchun framerate'ni ustun ko'ramiz
-    params.degradationPreference = "maintain-framerate"; 
+    params.degradationPreference = "maintain-framerate"; // Tiniqlikdan ko'ra silliqlikni ustun ko'radi
     await vSender.setParameters(params);
 
     sharing = true;
     document.getElementById("bscr").textContent = "🛑";
     document.getElementById("bscr").classList.add("on");
     
-    if (micOn) togMic(); 
-    screenGain.gain.value = 1.0; 
+    if (micOn) {
+      screenGain.gain.value = 0.15; 
+      notif("Ekran ulashildi. Mikrofon yoqilgan 🎬🎤");
+    } else {
+      screenGain.gain.value = 1.0; 
+      notif("Ekran ulashildi. Kino ovozi to'liq 🎬🔊");
+    }
     
-    notif("Ekran ulashildi! Silliq rejim 🎬");
     if (conn && conn.open) conn.send({ type: "screen", on: true });
     
     vt.onended = () => togScr();
